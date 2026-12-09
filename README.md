@@ -219,7 +219,12 @@ The format is in `<release>\cmd\remote-targets.sample.txt`.
 
 #### Using it
 
-The buttons are in the order you normally use them:
+Each client's **Next step** says what is going on or what to do next, with a
+button that does it. It changes as things happen; earlier results are under
+**Details** and in the activity list.
+
+The toolbar does the same for several clients at once, in the order you normally
+use it:
 
 1. **Add client** by name or IP address. A user name without a domain
    (`admin`) is taken as a local account on that client; use `DOMAIN\user` or
@@ -232,10 +237,42 @@ The buttons are in the order you normally use them:
    `<release>\client\UpdateInstaller.ini`.
 5. **Clean up**: removes a payload left staged on the client.
 
-No client is ever restarted unless you click **Restart**. A client that needs
-one shows RebootRequired; restart it, then Install again. **Refresh all**
+No client is ever restarted unless you click **Restart**. **Refresh all**
 re-checks every client, and clients that were rolled back since their last run
 are flagged.
+
+#### After a restart
+
+Most installs need one or more restarts before they are finished. With
+**Continue after restart** ticked (the default) when you click Install, the
+console follows the client through them:
+
+1. An Install that ends in RebootRequired or RecallRequired leaves the client
+   on **Waiting for restart**. The console looks at it once a minute.
+2. Restart it with the **Restart** button, or let its user do it. The console
+   notices the new boot either way and gives the client a minute or two to settle.
+3. It checks that the updates took, then runs the next Install by itself.
+4. When nothing is left to install, it runs a Scan as the final check.
+
+**Next step** says what to do about the result. The result itself, with each KB,
+is under **Details**:
+
+| Result | Meaning |
+|---|---|
+| Installed correctly | The feature upgrade reached its build and every update is accounted for. |
+| Not fully confirmed | Nothing is known to be wrong, but Windows does not list some updates (common for superseded ones), another restart is pending, or the final scan did not finish. |
+| Did not install | The build did not change, an update failed, or the client still needs an update that is in the download. |
+
+- **Stop waiting** (or **Cancel**) calls it off.
+- Waiting clients are saved. If you close the console, it picks them up when you
+  next open it, and continues any that were restarted in the meantime.
+- Noticing a restart needs WMI. A client whose WMI cannot be read stays on
+  Waiting for restart; click Install again yourself after restarting it.
+- It stops, and says so, after 6 installs that all ask for another restart, when
+  the client refuses the logon twice, or when the client looks rolled back.
+
+The command line and the desktop console do not do this; run them again after
+the restart.
 
 #### Troubleshooting
 

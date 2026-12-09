@@ -68,6 +68,10 @@
   .b-warn { background: var(--warn); } .b-bad { background: var(--bad); }
   .hint { font-size: 12.5px; margin-top: 3px; }
   .hint.warn { color: var(--warn); } .hint.bad { color: var(--bad); }
+  .next { border-left: 3px solid var(--idle); padding-left: 10px; min-width: 220px; max-width: 420px; }
+  .next button { margin-top: 6px; }
+  .n-run { border-color: var(--run); } .n-ok { border-color: var(--ok); }
+  .n-warn { border-color: var(--warn); } .n-bad { border-color: var(--bad); }
   .fix { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
   .mono { font: 12px Consolas, ui-monospace, monospace; color: var(--muted);
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
@@ -130,6 +134,8 @@
       <button id="btnRemove" class="danger">Remove</button>
       <label class="check" title="Leave the payload on the client so the next run only copies what changed">
         <input type="checkbox" id="keep"> Keep payload staged</label>
+      <label class="check" title="When an Install needs a restart, watch the client. Once it has been restarted, check that the updates took, run the next Install, and finish with a scan. The console never restarts a client by itself.">
+        <input type="checkbox" id="cont"> Continue after restart</label>
       <span class="spacer"></span>
       <span class="msg" id="msg"></span>
     </div>
@@ -137,7 +143,7 @@
       <table>
         <thead><tr>
           <th class="pick"><input type="checkbox" id="pickAll" aria-label="Select all"></th>
-          <th>Client</th><th>Now</th><th>Windows</th><th>Last scan / install</th><th></th>
+          <th>Client</th><th>Now</th><th>Windows</th><th>Next step</th><th></th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>
@@ -197,11 +203,14 @@
 <script>
 const TOKEN = document.querySelector('meta[name="wou-token"]').content;
 const ACTIVE_PHASES = ['Queued', 'Connecting', 'Copying', 'Running', 'Collecting'];
-const OK   = ['Complete', 'Scanned', 'Cleaned', 'Ready', 'Restarting'];
+const OK   = ['Complete', 'Scanned', 'Cleaned', 'Ready', 'Restarting', 'Verified'];
 const WARN = ['RebootRequired', 'RecallRequired', 'CompletedWithErrors', 'ScannedWithErrors',
-              'AlreadyRunning', 'Busy', 'Cancelled', 'Timeout'];
+              'AlreadyRunning', 'Busy', 'Cancelled', 'Timeout', 'NotConfirmed', 'Stopped'];
 const NEEDS_RESTART = ['RebootRequired', 'RecallRequired'];
-const KIND_LABEL = { Check: 'Check', Scan: 'Scan', Install: 'Install', Cleanup: 'Clean up', Cancel: 'Cancel', Restart: 'Restart' };
+const KIND_LABEL = { Check: 'Check', Scan: 'Scan', Install: 'Install', Cleanup: 'Clean up', Cancel: 'Cancel', Restart: 'Restart',
+                     Verify: 'Verify', Watch: 'Wait for restart' };
+const OUTCOME_LABEL = { Verified: 'Installed correctly', NotConfirmed: 'Not fully confirmed', NotInstalled: 'Did not install' };
+const UPDATE_LABEL = { Installed: 'installed', NotListed: 'not listed by Windows', Failed: 'failed', StillNeeded: 'still needed' };
 const HINTS = {
   NoAdminShare: 'The client refused this console. Edit it to save an administrator user and password; a workgroup machine also needs LocalAccountTokenFilterPolicy=1.',
   AuthFailed: 'The saved user name or password was rejected. Edit the client and enter them again.',
@@ -232,6 +241,11 @@ try { keep = localStorage.getItem('wou-keep') !== '0'; } catch (e) {}
 const $ = id => document.getElementById(id);
 $('keep').checked = keep;
 $('keep').onchange = e => { keep = e.target.checked; try { localStorage.setItem('wou-keep', keep ? '1' : '0'); } catch (err) {} };
+
+let cont = true;
+try { cont = localStorage.getItem('wou-continue') !== '0'; } catch (e) {}
+$('cont').checked = cont;
+$('cont').onchange = e => { cont = e.target.checked; try { localStorage.setItem('wou-continue', cont ? '1' : '0'); } catch (err) {} };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function dur(ms) {
@@ -288,13 +302,39 @@ function say(text, isErr) {
 
 // --------------------------------------------------------------- rendering --
 
+// An install waiting for its client to be restarted.
+function resumeCell(r) {
+  if (r.State === 'Denied' || r.State === 'Stopped') {
+    return badge('Not continuing', 'warn');
+  }
+  const bits = [];
+  if (r.State === 'Back') {
+    bits.push(r.Answered === false ? 'not answering yet' : 'letting it settle before the next install');
+  } else {
+    bits.push(dur(Date.parse(state.Now) - Date.parse(r.Since)));
+    if (r.Answered === false) bits.push('not answering, off or restarting');
+    else if (r.Answered) bits.push('not restarted yet');
+    if (r.ProbedAt) bits.push('looked ' + ago(r.ProbedAt));
+  }
+  return badge(r.State === 'Back' ? 'Restarted' : 'Waiting for restart', 'run') +
+    ` <span class="small">${esc(bits.join(' \u00b7 '))}</span><br><button class="link" data-stopwait>Stop waiting</button>`;
+}
+
+// Whether what was installed is really on the machine.
+function outcomeLine(o) {
+  if (!o) return '';
+  return `<div class="hint ${tone(o.Status)}"><b>${esc(OUTCOME_LABEL[o.Status] || o.Status)}</b> ` +
+    `(${o.Final ? 'final check' : 'after restart ' + esc(o.Pass)}, ${esc(ago(o.At))}): ${esc(o.Detail)}</div>`;
+}
+
 function nowCell(c) {
   const live = c.Live, op = c.Op;
   const liveActive = live && ACTIVE_PHASES.includes(live.Phase);
   if (op) {
     const runKind = op.Kind === 'Scan' || op.Kind === 'Install';
-    let html = badge(op.State === 'Queued' ? 'Queued' : (KIND_LABEL[op.Kind] || op.Kind), 'run');
+    let html = badge(op.State === 'Queued' ? 'Queued' : (op.Verify ? 'Final check' : KIND_LABEL[op.Kind] || op.Kind), 'run');
     const bits = [];
+    if (op.Pass > 1) bits.push('pass ' + op.Pass + ', continued after restart');
     if (runKind && liveActive && op.State === 'Running') {
       bits.push(live.Phase);
       if (live.Installed) bits.push(live.Installed + ' installed');
@@ -315,18 +355,20 @@ function nowCell(c) {
     }
     return html;
   }
-  if (liveActive) {
+  const out = outsideRun(c);
+  if (out) {
     // Started from Invoke-RemoteUpdate.ps1 or the desktop console.
-    const stale = Date.parse(state.Now) - Date.parse(live.Updated) > 90000;
+    const stale = out.Stale;
     return badge(live.Phase, stale ? 'warn' : 'run') +
       ` <span class="small">${esc(live.Mode)} from another window \u00b7 ${dur(Date.parse(state.Now) - Date.parse(live.Started))}` +
       (stale ? ' \u00b7 no update for ' + dur(Date.parse(state.Now) - Date.parse(live.Updated)) : '') + '</span>';
   }
-  if (c.Last) {
-    return badge(c.Last.Status, tone(c.Last.Status)) +
-      ` <span class="small">${esc(KIND_LABEL[c.Last.Kind] || c.Last.Kind)} \u00b7 ${esc(ago(c.Last.Finished))}</span>`;
-  }
-  return '<span class="small">Idle</span>';
+  const wait = currentResume(c);
+  if (wait) return resumeCell(wait);
+  // How the last action went is what Next step is made from; here it is only
+  // said that nothing is going on, and since when.
+  return '<div>Idle</div>' + (c.Last
+    ? `<div class="small">last: ${esc((KIND_LABEL[c.Last.Kind] || c.Last.Kind).toLowerCase())}, ${esc(ago(c.Last.Finished))}</div>` : '');
 }
 
 function windowsCell(c) {
@@ -341,33 +383,183 @@ function windowsCell(c) {
     if (k.LastBoot) bits.push('booted ' + ago(k.LastBoot));
     bits.push('checked ' + ago(k.At));
     lines.push(`<div class="small">${esc(bits.join(' \u00b7 '))}</div>`);
-    if (k.Status !== 'Ready') lines.push(badge(k.Status, tone(k.Status)) + hint(k.Status));
+    if (k.Status !== 'Ready') lines.push(badge(k.Status, tone(k.Status)));
     else if (k.Note) lines.push(`<div class="hint warn">${withFix(k.Note, k.Fix)}</div>`);
   }
   return lines.join('') || '<span class="small">Not checked yet</span>';
 }
 
-function lastRunCell(c) {
-  const r = c.LastRun;
-  if (!r) return '<span class="small">Never run from this console</span>';
-  const bits = [KIND_LABEL[r.Kind] || r.Kind, when(r.Finished)];
-  if (r.Seconds != null) bits.push('took ' + dur(r.Seconds * 1000));
-  if (r.Errors) bits.push(r.Errors + ' error' + (r.Errors > 1 ? 's' : ''));
-  if (r.ScanSummary) bits.push(r.ScanSummary.Applicable + ' needed, ' + r.ScanSummary.NotInPayload + ' not downloaded');
-  let html = badge(r.Status, tone(r.Status)) + ` <span class="small">${esc(bits.join(' \u00b7 '))}</span>`;
-  if (r.Detail) html += `<div class="small">${esc(r.Detail)}</div>`;
-  // A rollback since this run makes everything above history, including any
-  // advice to restart, so it replaces the hint.
-  if (c.Changed) {
-    html += `<div class="hint warn"><b>Out of date:</b> this machine changed ${esc(ago(c.Changed.At))} ` +
-            `(${esc(c.Changed.Reasons.join('; '))}). Scan it again.</div>`;
-  } else if (NEEDS_RESTART.includes(r.Status) && c.RestartedAt) {
-    html += `<div class="hint ok">Restarted ${esc(ago(c.RestartedAt))}. Run Install again once it is back.</div>`;
-  } else {
-    html += hint(r.Status);
-    if (NEEDS_RESTART.includes(r.Status) && !c.Op) html += '<button class="link" data-restart>Restart now</button>';
+// The one thing to know about a client right now: what is going on or how it
+// stands, what to do about it, and a button that does it. Only the newest fact
+// counts - anything a later event has answered is left to Details.
+//
+// Returns { tone, title, text, act } where act is an action name ('Install'),
+// 'Edit' or 'Log', or nothing when there is nothing for the operator to do.
+const after = (a, b) => !!a && (!b || Date.parse(a) > Date.parse(b));
+const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+
+// A live file left behind by a window that was closed mid-run never says Done;
+// once it is stale, anything that finished later replaces it.
+function outsideRun(c) {
+  const l = c.Live;
+  if (c.Op || !l || !ACTIVE_PHASES.includes(l.Phase)) return null;
+  const stale = Date.parse(state.Now) - Date.parse(l.Updated) > 90000;
+  if (stale && c.Last && after(c.Last.Finished, l.Updated)) return null;
+  return { Mode: l.Mode, Phase: l.Phase, Started: l.Started, Updated: l.Updated, Stale: stale };
+}
+// A wait that was given up is over once the client has been scanned again.
+function currentResume(c) {
+  const r = c.Resume;
+  if (!r) return null;
+  if (['Denied', 'Stopped'].includes(r.State) && c.LastRun && after(c.LastRun.Finished, r.Since)) return null;
+  return r;
+}
+
+function nextStep(c) {
+  const step = (tone, title, text, act) => ({ tone, title, text, act });
+  const op = c.Op, r = c.LastRun, k = c.LastCheck, last = c.Last;
+
+  // -- something is happening ------------------------------------------------
+  if (op) {
+    if (op.State === 'Queued') return step('run', 'Waiting its turn', 'Starts by itself when another client finishes.');
+    switch (op.Kind) {
+      case 'Install': return step('run', 'Installing updates', 'Nothing to do. Keep the client switched on and do not restart it.');
+      case 'Scan':    return op.Verify
+        ? step('run', 'Making sure everything installed', 'Nothing to do. The result appears here.')
+        : step('run', 'Looking for missing updates', 'Nothing to do. Nothing is installed by a scan.');
+      case 'Check':   return step('run', 'Checking the client', 'The next step appears here in a moment.');
+      case 'Restart': return step('run', 'Sending the restart', 'Anyone signed in is warned first.');
+      case 'Cleanup': return step('run', 'Removing the staged payload', 'Nothing to do.');
+      default:        return step('run', 'Stopping', 'Ending the work on the client.');
+    }
   }
-  return html;
+  const out = outsideRun(c);
+  if (out) {
+    return out.Stale
+      ? step('warn', 'Lost track of a run', `The ${out.Mode.toLowerCase()} was started in another window that has gone quiet. Check whether it is still going.`, 'Check')
+      : step('run', out.Mode === 'Scan' ? 'Being scanned from another window' : 'Being updated from another window', 'Nothing to do here until it finishes.');
+  }
+
+  const restartFailed = last && last.Kind === 'Restart' && last.Status !== 'Restarting';
+  const restartStep = more => restartFailed
+    ? step('bad', 'The restart did not go through', (last.Detail || '') + ' Try again, or restart it at the client.', 'Restart')
+    : step('warn', 'Restart this client', 'Updates are installed but need a restart to finish. ' + more, 'Restart');
+
+  // -- the last look at it found a problem ------------------------------------
+  const wait = currentResume(c);
+  const waiting = wait && ['Waiting', 'Back'].includes(wait.State);
+  if (c.Changed) {
+    return step('warn', 'Scan again', 'This client was rolled back since its last run (' + c.Changed.Reasons.join('; ') + '), so earlier results no longer apply.', 'Scan');
+  }
+  if (k && k.Status !== 'Ready' && !waiting && after(k.At, r && r.Finished)) {
+    if (k.Status === 'Busy') return step('run', 'An update is running on it', 'Wait for it to finish, then Check again.', 'Check');
+    if (k.Status === 'NoAdminShare') return step('bad', 'Cannot sign in to it', k.Note || HINTS.NoAdminShare, 'Edit');
+    return step('bad', 'Cannot reach it', 'Make sure it is switched on and on the network, then Check again.', 'Check');
+  }
+
+  // -- between two installs ---------------------------------------------------
+  if (wait) {
+    const bad = c.Outcome && c.Outcome.Status === 'NotInstalled' ? ' Some updates did not install last time and will be tried again.' : '';
+    if (wait.State === 'Back') {
+      return step('run', 'Restarted, continuing soon', 'Nothing to do. The next install starts by itself once the client has settled.' + bad);
+    }
+    if (wait.State === 'Waiting') {
+      if (c.RestartedAt && !restartFailed) {
+        const late = Date.parse(state.Now) - Date.parse(c.RestartedAt) > 30 * 60000;
+        if (late && wait.Answered) {
+          return step('warn', 'Restart it again', 'The restart was sent ' + ago(c.RestartedAt) + ', but the client has not restarted.', 'Restart');
+        }
+        return late
+          ? step('warn', 'Not back from its restart', 'The restart was sent ' + ago(c.RestartedAt) + '. Look at the client, or Check it from here.', 'Check')
+          : step('run', 'Restarting', 'Nothing to do. The install continues by itself once the client is back.');
+      }
+      if (wait.Answered === false) {
+        return step('warn', 'Off or restarting', 'If it was shut down, switch it on. The install continues by itself once it is back.');
+      }
+      return restartStep('The install then continues by itself.');
+    }
+    if (wait.State === 'Denied') return step('bad', 'Correct the sign-in', wait.Message, 'Edit');
+    return step('bad', 'Needs your attention', wait.Message, wait.Pass >= 6 ? 'Log' : 'Scan');
+  }
+  if (c.CancelledAt) {
+    return step('warn', 'Scan to see where it stands', 'The last run was cancelled partway.', 'Scan');
+  }
+
+  // -- at rest: what the last run leaves to do --------------------------------
+  if (!r) {
+    return k ? step('idle', 'Scan for updates', 'The client is ready. A scan lists what it needs and installs nothing.', 'Scan')
+             : step('idle', 'Check this client', 'See whether the console can reach it.', 'Check');
+  }
+  const checkedOk = k && k.Status === 'Ready' && after(k.At, r.Finished);
+
+  if (NEEDS_RESTART.includes(r.Status)) {
+    if (k && after(k.LastBoot, r.Finished)) return step('warn', 'Install again', 'It has been restarted. Another install finishes the job.', 'Install');
+    if (c.RestartedAt && !restartFailed) return step('warn', 'Install again once it is back', 'The restart was sent ' + ago(c.RestartedAt) + '.', 'Install');
+    return restartStep('Then install again.');
+  }
+
+  if (r.Kind === 'Scan' && r.Status === 'Scanned') {
+    const s = r.ScanSummary || { Applicable: 0, NotInPayload: 0, Excluded: 0 };
+    const missing = s.NotInPayload || 0;
+    const ready = Math.max(0, s.Applicable - missing - (s.Excluded || 0));
+    const get = missing ? ` ${count(missing, 'needed update')} ${missing === 1 ? 'is' : 'are'} not in your download; download again to get ${missing === 1 ? 'it' : 'them'}, then Scan.` : '';
+
+    // The verdict belongs to this scan only if it was made from it.
+    const o = c.Outcome && c.Outcome.Final && after(c.Outcome.At, r.Finished) ? c.Outcome : null;
+    if (o && o.Status === 'NotInstalled') return step('bad', 'Some updates did not install', o.Detail + ' Install again; if it keeps happening, open Details for the logs.', 'Install');
+    if (ready) return step('warn', `Install ${count(ready, 'update')}`, 'Downloaded and ready to install.' + get, 'Install');
+    if (o && o.Status === 'NotConfirmed') return step('warn', 'Installed, but not fully confirmed', o.Detail, 'Scan');
+    if (missing) return step('warn', `Download ${count(missing, 'more update')}`, (o ? 'Everything in your download is installed.' : 'Nothing in your download is left to install.') + get, 'Scan');
+    if (o) return step('ok', 'Up to date', 'Everything installed correctly. Nothing to do.');
+    // A scan does not see feature upgrades; only an Install looks for those.
+    if (/\/upgradebuilds\b/.test(state.Tree.Flags || '') && !(c.Outcome && c.Outcome.Final && c.Outcome.Status === 'Verified')) {
+      return step('ok', 'No updates missing', 'Scans do not look for Windows version upgrades. Install to get one if your download has it.', 'Install');
+    }
+    return step('ok', 'Up to date', 'The last scan found nothing missing. Nothing to do.');
+  }
+
+  switch (r.Status) {
+    case 'Complete':
+      return step('ok', 'Scan to confirm', 'The install finished. A scan makes sure nothing is left.', 'Scan');
+    case 'CompletedWithErrors':
+      return step('bad', 'Some updates failed', 'Open the log to see which, then install again.', 'Log');
+    case 'Cancelled':
+      return step('idle', r.Kind + ' when ready', 'The last one was cancelled before it started.', r.Kind);
+    case 'Timeout': case 'AlreadyRunning':
+      return checkedOk ? step('warn', 'Scan to see where it stands', 'Nothing is running on it any more.', 'Scan')
+                       : step('warn', 'Check whether it is still running', HINTS[r.Status], 'Check');
+    case 'AuthFailed': case 'NoAdminShare': case 'Unreachable':
+      if (checkedOk) return step('warn', r.Kind + ' again', 'The client can be reached now.', r.Kind);
+      return r.Status === 'Unreachable'
+        ? step('bad', 'Cannot reach it', 'Make sure it is switched on and on the network, then Check again.', 'Check')
+        : step('bad', 'Cannot sign in to it', HINTS[r.Status], 'Edit');
+    case 'TaskCreateFailed': case 'TaskRunFailed': case 'NotAdmin':
+      return step('bad', 'Use an administrator account', HINTS[r.Status], 'Edit');
+    case 'InsufficientSpace':
+      return step('bad', 'Free up space on the client', (r.Detail || HINTS[r.Status]) + ` Then ${r.Kind.toLowerCase()} again.`, r.Kind);
+    case 'CopyFailed':
+      return step('bad', r.Kind + ' again', HINTS[r.Status], r.Kind);
+    case 'NoCatalog': case 'Unsupported':
+      return step('bad', 'Change the download', HINTS[r.Status]);
+    default:
+      return step('bad', `The ${r.Kind.toLowerCase()} did not finish`, (r.Detail ? r.Detail + ' ' : '') +
+                  (r.LogFile ? 'Open the log to see why.' : 'Try it again.'), r.LogFile ? 'Log' : r.Kind);
+  }
+}
+
+const ACT_LABEL = { Restart: 'Restart now', Edit: 'Edit sign-in', Log: 'Open log' };
+function nextCell(c) {
+  let n = nextStep(c), act = n.act, btn = '';
+  if (act === 'Log' && !(c.LastRun && c.LastRun.LogFile)) act = 'Scan';
+  if (act === 'Log') {
+    btn = `<button data-log="${esc(c.LastRun.LogFile)}" data-logname="${esc(c.Name)}">${ACT_LABEL.Log}</button>`;
+    if (['Install', 'Scan'].includes(c.LastRun.Kind)) btn += ` <button data-next="${esc(c.LastRun.Kind)}" data-for="${esc(c.Name)}">${esc(c.LastRun.Kind)} again</button>`;
+  } else if (act) {
+    btn = `<button data-next="${esc(act)}" data-for="${esc(c.Name)}">${esc(ACT_LABEL[act] || act)}</button>`;
+  }
+  // A corrected sign-in is only known to work once it has been tried.
+  if (act === 'Edit') btn += ` <button data-next="Check" data-for="${esc(c.Name)}">Check</button>`;
+  return `<div class="next n-${n.tone}"><b>${esc(n.title)}</b><div class="small">${esc(n.text)}</div>${btn}</div>`;
 }
 
 function render() {
@@ -391,7 +583,7 @@ function render() {
         <div class="small">${c.UserName ? esc(c.UserName) + (c.HasPassword ? ' \u00b7 password saved' : ' \u00b7 no password') : 'your own account'}</div></td>
       <td>${nowCell(c)}</td>
       <td>${windowsCell(c)}</td>
-      <td>${lastRunCell(c)}</td>
+      <td>${nextCell(c)}</td>
       <td style="white-space:nowrap"><button class="link" data-detail>Details</button><button class="link" data-edit>Edit</button></td>
     </tr>`).join('');
   $('pickAll').checked = s.Clients.length > 0 && selected.size === s.Clients.length;
@@ -433,10 +625,16 @@ $('rows').addEventListener('click', e => {
   const name = tr.dataset.name;
   if (e.target.matches('[data-detail]')) return openDetail(name);
   if (e.target.matches('[data-edit]')) return openEdit(name);
-  if (e.target.matches('[data-restart]')) return runAction('Restart', [name]);
+  if (e.target.matches('[data-stopwait]')) return runAction('Cancel', [name]);
   if (e.target.matches('button')) return;
   if (selected.has(name)) selected.delete(name); else selected.add(name);
   render();
+});
+// Next step buttons, in the table and in the details dialog.
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-next]'); if (!b) return;
+  if (b.dataset.next === 'Edit') openEdit(b.dataset.for);
+  else runAction(b.dataset.next, [b.dataset.for]);
 });
 $('pickAll').onchange = e => {
   selected = e.target.checked ? new Set(state.Clients.map(c => c.Name)) : new Set();
@@ -444,13 +642,15 @@ $('pickAll').onchange = e => {
 };
 
 async function runAction(action, names) {
-  if (action === 'Install' && !confirm(`Install updates on ${names.length} client(s)?\n\n${names.join(', ')}\n\nNo client is restarted.`)) return;
-  if (action === 'Cancel' && !confirm(`Cancel work on ${names.length} client(s)?`)) return;
+  if (action === 'Install' && !confirm(`Install updates on ${names.length} client(s)?\n\n${names.join(', ')}\n\nNo client is restarted.` +
+      (cont ? ' When one needs it, restart it and the install continues by itself.' : ''))) return;
+  if (action === 'Cancel' && !confirm(`Cancel work on ${names.length} client(s)?\n\n${names.join(', ')}\n\n` +
+      'A client waiting for a restart will not continue by itself.')) return;
   if (action === 'Restart' && !confirm(`Restart ${names.length} client(s)?\n\n${names.join(', ')}\n\n` +
       `Anyone signed in gets ${state.Tree.RestartDelay} seconds of warning and should save their work. ` +
       'A client with an update running is skipped.')) return;
   try {
-    const r = await api('api/action', { Action: action, Names: names, KeepPayload: keep });
+    const r = await api('api/action', { Action: action, Names: names, KeepPayload: keep, Continue: cont });
     say(r.message);
   } catch (e) { say(e.message, true); }
   refresh();
@@ -524,7 +724,7 @@ async function renderDetail(force) {
     } catch (e) { detailHistory = detailHistory || []; }
   }
   const scrollTop = $('dlgDetail').scrollTop;
-  let html = `<div>${nowCell(c)}</div>`;
+  let html = `<div>${nowCell(c)}</div><h3>Next step</h3>${nextCell(c)}`;
 
   const live = c.Live;
   if (live && live.Tail && live.Tail.length) {
@@ -542,6 +742,20 @@ async function renderDetail(force) {
       ${k.Note ? `<dt>Note</dt><dd>${esc(k.Note)}</dd>` : ''}
       ${k.Note && k.Fix ? `<dt>How to fix</dt><dd>${esc(k.Fix)}</dd>` : ''}
     </dl>${hint(k.Status)}` : '<div class="small">Not checked yet. Select it and press Check.</div>';
+
+  const o = c.Outcome;
+  if (o) {
+    html += '<h3>Did the last install take?</h3>' + outcomeLine(o);
+    html += `<dl class="kv">
+      <dt>Build</dt><dd>${esc(o.BuildBefore || '?')} \u2192 ${esc(o.BuildAfter || '?')}</dd>
+      ${o.Upgrade ? `<dt>Feature upgrade</dt><dd>${esc(o.Upgrade.From)} \u2192 ${esc(o.Upgrade.To)}</dd>` : ''}</dl>`;
+    if (o.Updates && o.Updates.length) {
+      const t = { Installed: 'ok', NotListed: 'warn' };
+      html += `<div class="tablewrap"><table class="small"><thead><tr><th>KB</th><th>State</th></tr></thead><tbody>` +
+        o.Updates.map(u => `<tr><td>${esc(u.KB)}</td><td>${badge(UPDATE_LABEL[u.State] || u.State, t[u.State] || 'bad')}</td></tr>`).join('') +
+        '</tbody></table></div>';
+    }
+  }
 
   const scan = (detailHistory || []).find(h => h.Scan);
   if (scan) {

@@ -1,7 +1,8 @@
 # Tests for the remote deployment tools
 
-Covers `cmd\WsusOfflineRemote.psm1`, `cmd\Invoke-RemoteUpdate.ps1` and
-`cmd\Show-RemoteUpdateGui.ps1`.
+Covers `cmd\WsusOfflineRemote.psm1`, `cmd\Invoke-RemoteUpdate.ps1`,
+`cmd\Show-RemoteUpdateGui.ps1` and the restart handling in
+`cmd\Show-RemoteWebConsole.ps1`.
 
 ## Running them
 
@@ -52,6 +53,7 @@ outright is reported as a failure instead of taking the run down with it.
 | `Wrapper` | The generated `RunRemoteUpdate.cmd`, including under `NoDefaultCurrentDirectoryInExePath` and from a path containing a space. |
 | `SchTasks` | `Invoke-WouSchTasks`. Pins the regression where PowerShell 5.1 turned `schtasks`' ordinary "the task does not exist" message into a terminating error, which made every run report `Failed` before staging anything. |
 | `AdminShare` | The connectivity diagnosis. A refused logon, a firewall dropping TCP 445 and a machine that is switched off must not read alike, and the Win32 code sets behind those messages must stay disjoint. |
+| `Resume` | Restart detection, the verdict on whether updates took, and the web console's steps from one install pass to the next, with the remote calls replaced. |
 | `Gui` | The GUI script parses, builds its window, and wires its handlers. |
 | `GuiScan` | Scan result plumbing through to the rows. |
 | `GuiEvents` | The `Closing` handler can actually veto a close, and the `param()` form receives its arguments. |

@@ -923,11 +923,24 @@ function Read-WouMachineState {
         if ($ubr.ReturnValue -eq 0) { $build += ".$($ubr.uValue)" }
     } catch { }
 
+    # Raised by Windows on every start; see Compare-WouBoot for why the boot
+    # time is not enough. Absent where prefetching was never enabled.
+    $bootId = $null
+    try {
+        $id = Invoke-CimMethod -CimSession $CimSession -Namespace root/default -ClassName StdRegProv `
+                  -MethodName GetDWORDValue -ErrorAction Stop -Arguments @{
+                      hDefKey     = [uint32] 2147483650   # HKEY_LOCAL_MACHINE
+                      sSubKeyName = 'SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters'
+                      sValueName  = 'BootId' }
+        if ($id.ReturnValue -eq 0) { $bootId = [int64] $id.uValue }
+    } catch { }
+
     return [pscustomobject]@{
         OsCaption      = ($os.Caption -replace '^Microsoft\s+', '').Trim()
         OsVersion      = $os.Version
         OsBuild        = $build
         LastBootUpTime = $os.LastBootUpTime
+        BootId         = $bootId
     }
 }
 
@@ -1447,6 +1460,7 @@ function Invoke-HostRun {
         WmiOpened    = $false
         OsBuild        = $null
         LastBootUpTime = $null
+        BootId         = $null
         UpdateLogBytes = $null
     }
 
@@ -1552,6 +1566,7 @@ function Invoke-HostRun {
                         $machine = Read-WouMachineState -CimSession $cim
                         $result.OsBuild        = $machine.OsBuild
                         $result.LastBootUpTime = $machine.LastBootUpTime
+                        $result.BootId         = $machine.BootId
                     } catch { }
                     $disk = Get-CimInstance -CimSession $cim -ClassName Win32_LogicalDisk `
                                 -Filter "DeviceID='$qualifier'" -ErrorAction Stop
@@ -2056,6 +2071,241 @@ function Restart-WouTarget {
     return $result
 }
 
+# ------------------------------------------------------- after a restart --
+
+function Get-WouBootState {
+    <#
+    .SYNOPSIS
+        Reads when a target last booted and what is installed on it, to notice
+        that it has been restarted and check what the restart finished.
+
+    .DESCRIPTION
+        Meant to be called every minute or so while a target waits for a
+        restart, so unlike Test-WouTarget it is WMI only: it maps no share and
+        changes nothing, not even the firewall, and so cannot get in the way of
+        anything else using the target.
+
+        Status is Ok, Denied (WMI refused the account - stop asking, or a
+        lockout policy will disable it) or NoAnswer, which is what a target in
+        the middle of restarting looks like.
+
+        -HotFixes also returns the KB numbers Windows lists as installed.
+        HotFixes stays $null when that list could not be read.
+    #>
+    param(
+        [Parameter(Mandatory)]
+        [string] $ComputerName,
+        [switch] $HotFixes,
+        $Credential
+    )
+
+    if ($null -ne $Credential -and $Credential -isnot [System.Management.Automation.PSCredential]) {
+        $Credential = New-Object System.Management.Automation.PSCredential(
+            $Credential.UserName, $Credential.Password)
+    }
+    $out = [pscustomobject]@{
+        ComputerName   = $ComputerName
+        Status         = 'NoAnswer'
+        Detail         = $null
+        LastBootUpTime = $null
+        BootId         = $null
+        OsBuild        = $null
+        RebootPending  = $null
+        HotFixes       = $null
+    }
+
+    $failure = $null
+    $cim = New-WouCimSession -ComputerName $ComputerName -Credential $Credential -Failure ([ref] $failure)
+    try {
+        if ($null -eq $cim) { throw $failure }
+        $os = Read-WouMachineState -CimSession $cim
+        $out.LastBootUpTime = $os.LastBootUpTime
+        $out.BootId         = $os.BootId
+        $out.OsBuild        = $os.OsBuild
+
+        # The key only exists while servicing is waiting for a restart.
+        try {
+            $key = Invoke-CimMethod -CimSession $cim -Namespace root/default -ClassName StdRegProv `
+                       -MethodName EnumKey -ErrorAction Stop -Arguments @{
+                           hDefKey     = [uint32] 2147483650   # HKEY_LOCAL_MACHINE
+                           sSubKeyName = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending' }
+            if ($key.ReturnValue -in 0, 2) { $out.RebootPending = ($key.ReturnValue -eq 0) }
+        } catch { }
+
+        if ($HotFixes) {
+            try {
+                $out.HotFixes = [string[]] @(Get-CimInstance -CimSession $cim -ClassName Win32_QuickFixEngineering -ErrorAction Stop |
+                                    ForEach-Object { "$($_.HotFixID)".ToLowerInvariant() } | Where-Object { $_ -match '^kb\d+$' })
+            } catch { }
+        }
+        $out.Status = 'Ok'
+    } catch {
+        $out.Detail = "$($_.Exception.Message)".Trim()
+        if ((Get-WouCimErrorCode $_.Exception) -eq '0x80070005') { $out.Status = 'Denied' }
+    } finally {
+        if ($null -ne $cim) { Remove-CimSession -CimSession $cim -ErrorAction SilentlyContinue }
+    }
+    return $out
+}
+
+function Compare-WouBoot {
+    <#
+        Same, Rebooted, RolledBack or Unknown, from two readings with
+        LastBootUpTime and BootId.
+
+        The boot time alone is not proof: Windows shifts it along with the
+        clock, so a virtual machine resumed from a pause, or a clock put right,
+        looks like a later boot. BootId is a counter Windows raises on every
+        start, so where both readings have one it has to have changed too.
+        Without it the boot time must have moved by more than two minutes.
+        An earlier boot is a snapshot put back, as in the console's own check.
+    #>
+    param($Before, $After)
+
+    if (-not $Before -or -not $After -or -not $Before.LastBootUpTime -or -not $After.LastBootUpTime) { return 'Unknown' }
+    $moved = ([datetime] $After.LastBootUpTime) - ([datetime] $Before.LastBootUpTime)
+    if ($null -ne $Before.BootId -and $null -ne $After.BootId) {
+        if ([int64] $After.BootId -eq [int64] $Before.BootId) { return 'Same' }
+        if ([int64] $After.BootId -lt [int64] $Before.BootId) { return 'RolledBack' }
+        if ($moved.TotalMinutes -lt -2) { return 'RolledBack' }
+        return 'Rebooted'
+    }
+    if ($moved.TotalMinutes -gt 2)  { return 'Rebooted' }
+    if ($moved.TotalMinutes -lt -2) { return 'RolledBack' }
+    return 'Same'
+}
+
+function Get-WouInstallActions {
+    <#
+        What an install log says was put on the machine: the KB numbers it
+        installed, those that failed, and the feature upgrade, if one ran.
+        Anything without a KB number in its file name (Defender definitions,
+        Edge, certificates) is left out, as Windows does not list it either.
+    #>
+    param([string[]] $Lines)
+
+    $installed = New-Object System.Collections.Generic.List[string]
+    $failed    = New-Object System.Collections.Generic.List[string]
+    $upgrade   = $null
+    foreach ($line in $Lines) {
+        if ($line -match '- Info: Performing feature upgrade from build (\d+) to (\d+)') {
+            $upgrade = [pscustomobject]@{ From = $Matches[1]; To = $Matches[2] }
+        } elseif ($line -match '- Info: Installed .*?(kb\d{6,})[^\\]*\.(msu|cab|exe|msi|msp)\s*$') {
+            $kb = $Matches[1].ToLowerInvariant()
+            if (-not $installed.Contains($kb)) { $installed.Add($kb) }
+        } elseif ($line -match '- (?:Warning|Error): Installation of .*?(kb\d{6,}).* failed') {
+            $kb = $Matches[1].ToLowerInvariant()
+            if (-not $failed.Contains($kb)) { $failed.Add($kb) }
+        }
+    }
+    return [pscustomobject]@{
+        Installed = $installed.ToArray()
+        Failed    = $failed.ToArray()
+        Upgrade   = $upgrade
+    }
+}
+
+function Get-WouInstallVerdict {
+    <#
+    .SYNOPSIS
+        Compares what the installs said they did with what the machine shows
+        after its restart.
+
+    .DESCRIPTION
+        Status is one of
+
+            Verified      the feature upgrade reached its build and every
+                          update is accounted for
+            NotConfirmed  nothing is known to be wrong, but Windows does not
+                          list some updates or the build could not be read.
+                          Superseded and servicing stack updates are often not
+                          listed, so this is not a failure
+            NotInstalled  the build did not change, an update failed, or a scan
+                          still asks for an update the payload has
+
+        -Scan is a Get-ScanResult taken after the last install. It is the
+        Windows Update Agent's own answer, so with it an update Windows does
+        not list, but that is not needed any more, counts as installed.
+        ScanFailed says a final scan was wanted and did not work.
+
+        Updates has one entry per KB: State is Installed, NotListed, Failed or
+        StillNeeded.
+    #>
+    param(
+        [string[]] $Installed = @(),
+        [string[]] $Failed = @(),
+        $Upgrade,
+        [string] $BuildBefore,
+        [string] $BuildAfter,
+        $HotFixes,
+        $RebootPending,
+        $Scan,
+        [switch] $ScanFailed
+    )
+
+    $needed = @()
+    if ($Scan) {
+        $needed = @($Scan.Updates | Where-Object { $_.InPayload -and -not $_.Excluded } |
+                    ForEach-Object { "$($_.KB)".ToLowerInvariant() })
+    }
+    # A list that could not be read says nothing about what is on the machine.
+    $listed = @($HotFixes | Where-Object { $_ })
+
+    $updates = foreach ($kb in @(@($Installed) + @($Failed) + $needed | Where-Object { $_ } | Select-Object -Unique)) {
+        $state = if ($needed -contains $kb)       { 'StillNeeded' }
+                 elseif ($listed -contains $kb)   { 'Installed' }
+                 elseif ($Scan -and $Installed -contains $kb) { 'Installed' }
+                 elseif ($Failed -contains $kb -and $Installed -notcontains $kb) { 'Failed' }
+                 else                             { 'NotListed' }
+        [pscustomobject]@{ KB = $kb; State = $state }
+    }
+    $updates = @($updates)
+
+    $good = @($updates | Where-Object { $_.State -eq 'Installed' })
+    $bad  = @($updates | Where-Object { $_.State -in 'Failed', 'StillNeeded' })
+    $open = @($updates | Where-Object { $_.State -eq 'NotListed' })
+
+    $text = New-Object System.Collections.Generic.List[string]
+    $wrong = $bad.Count -gt 0
+    $unsure = $open.Count -gt 0 -or [bool] $ScanFailed
+
+    if ($Upgrade) {
+        $major = ("$BuildAfter" -split '\.')[0]
+        if ($major -notmatch '^\d+$') {
+            $unsure = $true
+            $text.Add("Could not read the build to confirm the feature upgrade to $($Upgrade.To).")
+        } elseif ([int] $major -ge [int] $Upgrade.To) {
+            $text.Add("Feature upgrade to $($Upgrade.To) installed, now build $BuildAfter.")
+        } else {
+            $wrong = $true
+            $text.Add("Feature upgrade to $($Upgrade.To) did not install, still build $BuildAfter.")
+        }
+    } elseif ($BuildBefore -and $BuildAfter) {
+        $text.Add($(if ($BuildBefore -ne $BuildAfter) { "Build went from $BuildBefore to $BuildAfter." } else { "Build is still $BuildAfter." }))
+    }
+    if ($good) { $text.Add("$($good.Count) of $($updates.Count) update(s) confirmed.") }
+    if ($bad)  { $text.Add("Not installed: $(($bad | ForEach-Object { $_.KB }) -join ', ').") }
+    if ($open) { $text.Add("Not listed by Windows: $(($open | ForEach-Object { $_.KB }) -join ', ').") }
+    if ($ScanFailed) { $text.Add('The final scan did not finish, so nothing confirms that no updates are left.') }
+    if ($Scan) {
+        if (-not $needed) { $text.Add('The final scan found nothing left to install from this download.') }
+        if ($Scan.NotInPayload) { $text.Add("$($Scan.NotInPayload) more needed but not downloaded.") }
+    }
+    if ($RebootPending) {
+        $unsure = $true
+        $text.Add('Windows is still waiting for another restart.')
+    }
+
+    return [pscustomobject]@{
+        Status      = if ($wrong) { 'NotInstalled' } elseif ($unsure) { 'NotConfirmed' } else { 'Verified' }
+        Detail      = $text -join ' '
+        BuildBefore = $BuildBefore
+        BuildAfter  = $BuildAfter
+        Upgrade     = $Upgrade
+        Updates     = $updates
+    }
+}
+
 
 Export-ModuleMember -Function @(
     'Get-WouRemoteConfig'
@@ -2079,4 +2329,8 @@ Export-ModuleMember -Function @(
     'Remove-WouStaging'
     'Stop-WouRun'
     'Restart-WouTarget'
+    'Get-WouBootState'
+    'Compare-WouBoot'
+    'Get-WouInstallActions'
+    'Get-WouInstallVerdict'
 )
