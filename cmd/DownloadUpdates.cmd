@@ -2601,14 +2601,14 @@ if "%EXIT_ERR%"=="1" (
   echo Note: To better help understanding this error, you can select and copy the last messages from this window using the context menu ^(right mouse click in the window^).
   endlocal
   pause
-  verify other 2>nul
-  exit
-) else (
-  title %ComSpec%
-  endlocal
-  verify other 2>nul
-  goto :eof
+  exit 1
 )
+title %ComSpec%
+endlocal
+rem An explicit code: "verify other" followed by "goto :eof" sets errorlevel for a
+rem calling batch file, but "cmd /c DownloadUpdates.cmd" still returns 0. This is
+rem also how :DownloadCore reports a failure to its caller, which checks for it.
+exit /b 1
 
 :EoF
 
@@ -2625,3 +2625,4 @@ if exist .\custom\FinalizationHook.cmd (
 echo Done.
 title %ComSpec%
 endlocal
+exit /b 0
