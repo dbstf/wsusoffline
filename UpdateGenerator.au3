@@ -246,7 +246,7 @@ Func LanguageCaption($token, $german)
       EndIf
     Case $lang_token_fra
       If $german Then
-        Return "Franz�sisch"
+        Return "Französisch"
       Else
         Return "French"
       EndIf
@@ -294,7 +294,7 @@ Func LanguageCaption($token, $german)
       EndIf
     Case $lang_token_nld
       If $german Then
-        Return "Niederl�ndisch"
+        Return "Niederländisch"
       Else
         Return "Dutch"
       EndIf
@@ -342,7 +342,7 @@ Func LanguageCaption($token, $german)
       EndIf
     Case $lang_token_trk
       If $german Then
-        Return "T�rkisch"
+        Return "Türkisch"
       Else
         Return "Turkish"
       EndIf
@@ -360,13 +360,13 @@ Func LanguageCaption($token, $german)
       EndIf
     Case $lang_token_heb
       If $german Then
-        Return "Hebr�isch"
+        Return "Hebräisch"
       Else
         Return "Hebrew"
       EndIf
     Case $lang_token_dan
       If $german Then
-        Return "D�nisch"
+        Return "Dänisch"
       Else
         Return "Danish"
       EndIf
@@ -617,7 +617,7 @@ Dim $result
   EndIf
   If @error <> 0 Then
     If $gergui Then
-      MsgBox(BitOr($MB_TASKMODAL, $MB_ICONWARNING, $MB_OK), "Warnung", "Die Versionspr�fung (CheckOUVersion.cmd) konnte nicht ausgef�hrt werden.")
+      MsgBox(BitOr($MB_TASKMODAL, $MB_ICONWARNING, $MB_OK), "Warnung", "Die Versionsprüfung (CheckOUVersion.cmd) konnte nicht ausgeführt werden.")
     Else
       MsgBox(BitOr($MB_TASKMODAL, $MB_ICONWARNING, $MB_OK), "Warning", "The version check (CheckOUVersion.cmd) could not be executed.")
     EndIf
@@ -625,8 +625,8 @@ Dim $result
   EndIf
   If $result = 1 Then
     If $gergui Then
-      $result = MsgBox(BitOr($MB_TASKMODAL, $MB_ICONQUESTION, $MB_YESNOCANCEL), "Versionspr�fung", "Sie setzen " & $caption & " ein. Eine neuere Version ist verf�gbar." _
-                       & @LF & "M�chten Sie WSUS Offline Update nun aktualisieren?")
+      $result = MsgBox(BitOr($MB_TASKMODAL, $MB_ICONQUESTION, $MB_YESNOCANCEL), "Versionsprüfung", "Sie setzen " & $caption & " ein. Eine neuere Version ist verfügbar." _
+                       & @LF & "Möchten Sie WSUS Offline Update nun aktualisieren?")
     Else
       $result = MsgBox(BitOr($MB_TASKMODAL, $MB_ICONQUESTION, $MB_YESNOCANCEL), "Version check", "You are using " & $caption & ". A newer version is available." _
                        & @LF & "Would you like to update WSUS Offline Update now?")
@@ -664,7 +664,7 @@ Dim $result
     EndIf
     If $result = -1 Then
       If $gergui Then
-        MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim �ffnen der Datei " & @ScriptDir & "\cmd\custom\" & $runAllFile)
+        MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim Öffnen der Datei " & @ScriptDir & "\cmd\custom\" & $runAllFile)
       Else
         MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Error", "Error opening file " & @ScriptDir & "\cmd\custom\" & $runAllFile)
       EndIf
@@ -679,7 +679,7 @@ Dim $result
   EndIf
 
   If $gergui Then
-    WinSetTitle($maindlg, $maindlg, $caption & " - Lade Updates f�r " & $stroptions & "...")
+    WinSetTitle($maindlg, $maindlg, $caption & " - Lade Updates für " & $stroptions & "...")
   Else
     WinSetTitle($maindlg, $maindlg, $caption & " - Downloading updates for " & $stroptions & "...")
   EndIf
@@ -702,8 +702,8 @@ Dim $result
   Else
     WinSetState($maindlg, $maindlg, @SW_RESTORE)
     If $gergui Then
-      If MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_YESNO), "Fehler", "Fehler beim Herunterladen / Verifizieren der Updates f�r " & $stroptions & "." _
-                & @LF & "M�chten Sie nun die Protokolldatei ansehen?") = $msgbox_btn_yes Then
+      If MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_YESNO), "Fehler", "Fehler beim Herunterladen / Verifizieren der Updates für " & $stroptions & "." _
+                & @LF & "Möchten Sie nun die Protokolldatei ansehen?") = $msgbox_btn_yes Then
         ShowLogFile()
       EndIf
     Else
@@ -729,7 +729,7 @@ Dim $result
     EndIf
     If $result = -1 Then
       If $gergui Then
-        MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim �ffnen der Datei " & @ScriptDir & "\cmd\custom\" & $runAllFile)
+        MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim Öffnen der Datei " & @ScriptDir & "\cmd\custom\" & $runAllFile)
       Else
         MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Error", "Error opening file " & @ScriptDir & "\cmd\custom\" & $runAllFile)
       EndIf
@@ -744,7 +744,7 @@ Dim $result
   EndIf
 
   If $gergui Then
-    WinSetTitle($maindlg, $maindlg, $caption & " - Erstelle ISO-Image f�r " & $stroptions & "...")
+    WinSetTitle($maindlg, $maindlg, $caption & " - Erstelle ISO-Image für " & $stroptions & "...")
   Else
     WinSetTitle($maindlg, $maindlg, $caption & " - Creating ISO image for " & $stroptions & "...")
   EndIf
@@ -762,7 +762,7 @@ Dim $result
   Else
     WinSetState($maindlg, $maindlg, @SW_RESTORE)
     If $gergui Then
-      MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim Erstellen des ISO-Images f�r " & $stroptions & ".")
+      MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim Erstellen des ISO-Images für " & $stroptions & ".")
     Else
       MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Error", "Error creating ISO image for " & $stroptions & ".")
     EndIf
@@ -783,7 +783,7 @@ Dim $result
     EndIf
     If $result = -1 Then
       If $gergui Then
-        MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim �ffnen der Datei " & @ScriptDir & "\cmd\custom\" & $runAllFile)
+        MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim Öffnen der Datei " & @ScriptDir & "\cmd\custom\" & $runAllFile)
       Else
         MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Error", "Error opening file " & @ScriptDir & "\cmd\custom\" & $runAllFile)
       EndIf
@@ -814,7 +814,7 @@ Dim $result
     EndIf
   EndIf
   If $gergui Then
-    WinSetTitle($maindlg, $maindlg, $caption & " - Kopiere Dateien f�r " & $stroptions & "...")
+    WinSetTitle($maindlg, $maindlg, $caption & " - Kopiere Dateien für " & $stroptions & "...")
   Else
     WinSetTitle($maindlg, $maindlg, $caption & " - Copying files for " & $stroptions & "...")
   EndIf
@@ -832,7 +832,7 @@ Dim $result
   Else
     WinSetState($maindlg, $maindlg, @SW_RESTORE)
     If $gergui Then
-      MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim Kopieren der Dateien f�r " & $stroptions & ".")
+      MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Fehler beim Kopieren der Dateien für " & $stroptions & ".")
     Else
       MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Error", "Error copying files for " & $stroptions & ".")
     EndIf
@@ -1035,7 +1035,7 @@ $win10_ver_inifilename = StringLeft(@ScriptFullPath, StringInStr(@ScriptFullPath
 $txtxpos = $txtxoffset
 $txtypos = $txtyoffset
 If $gergui Then
-  GUICtrlCreateLabel("Lade Microsoft-Updates f�r...", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
+  GUICtrlCreateLabel("Lade Microsoft-Updates für...", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 Else
   GUICtrlCreateLabel("Download Microsoft updates for...", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 EndIf
@@ -1186,7 +1186,7 @@ EndIf
 ;  Security Only Updates
 $txtxpos = $txtxpos + $groupwidth / 2
 If $gergui Then
-  $seconly = GUICtrlCreateCheckbox("'Reine Sicherheitsupdates' anstelle von 'Qualit�tsrollups' verwenden", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
+  $seconly = GUICtrlCreateCheckbox("'Reine Sicherheitsupdates' anstelle von 'Qualitätsrollups' verwenden", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 Else
   $seconly = GUICtrlCreateCheckbox("Use 'security only updates' instead of 'quality rollups'", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 EndIf
@@ -1203,7 +1203,7 @@ EndIf
 $txtxpos = 2 * $txtxoffset
 $txtypos = $txtypos + $txtheight
 If $gergui Then
-  $dotnet = GUICtrlCreateCheckbox("C++-Laufzeitbibliotheken und .NET Frameworks einschlie�en", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
+  $dotnet = GUICtrlCreateCheckbox("C++-Laufzeitbibliotheken und .NET Frameworks einschließen", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 Else
   $dotnet = GUICtrlCreateCheckbox("Include C++ Runtime Libraries and .NET Frameworks", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 EndIf
@@ -1220,7 +1220,7 @@ EndIf
 ;  Include Windows Defender definitions
 $txtxpos = $txtxpos + $groupwidth / 2
 If $gergui Then
-  $wddefs = GUICtrlCreateCheckbox("Windows Defender-Definitionen einschlie�en", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
+  $wddefs = GUICtrlCreateCheckbox("Windows Defender-Definitionen einschließen", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 Else
   $wddefs = GUICtrlCreateCheckbox("Include Windows Defender definitions", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 EndIf
@@ -1273,7 +1273,7 @@ EndIf
 $txtypos = $txtypos + 1.5 * $txtyoffset
 $txtxpos = 2 * $txtxoffset
 If $gergui Then
-  $usbcopy = GUICtrlCreateCheckbox("Kopiere Updates f�r gew�hlte Produkte ins Verzeichnis:", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
+  $usbcopy = GUICtrlCreateCheckbox("Kopiere Updates für gewählte Produkte ins Verzeichnis:", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 Else
   $usbcopy = GUICtrlCreateCheckbox("Copy updates for selected products into directory:", $txtxpos, $txtypos, $groupwidth / 2, $txtheight)
 EndIf
@@ -1365,7 +1365,7 @@ GUICtrlSetResizing(-1, $GUI_DOCKLEFT + $GUI_DOCKBOTTOM)
 ;  Image only checkbox
 $txtxpos = $txtxpos + $btnwidth + $txtxoffset
 If $gergui Then
-  $imageonly = GUICtrlCreateCheckbox("Nur ISO / USB pr�parieren", $txtxpos, $txtypos, 2 * $txtwidth, $slimheight)
+  $imageonly = GUICtrlCreateCheckbox("Nur ISO / USB präparieren", $txtxpos, $txtypos, 2 * $txtwidth, $slimheight)
 Else
   $imageonly = GUICtrlCreateCheckbox("Only prepare ISO / USB", $txtxpos, $txtypos, 2 * $txtwidth, $slimheight)
 EndIf
@@ -1458,7 +1458,7 @@ If NOT PathValid(@TempDir) Then
 EndIf
 If StringRight(EnvGet("TEMP"), 1) = "\" Then
   If $gergui Then
-    MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Der %TEMP%-Pfad enth�lt einen abschlie�enden Backslash ('\').")
+    MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Der %TEMP%-Pfad enthält einen abschließenden Backslash ('\').")
   Else
     MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Error", "The %TEMP% path contains a trailing backslash ('\').")
   EndIf
@@ -1466,7 +1466,7 @@ If StringRight(EnvGet("TEMP"), 1) = "\" Then
 EndIf
 If NOT DirectoryStructureExists() Then
   If $gergui Then
-    MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Die Verzeichnisstruktur ist unvollst�ndig." _
+    MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Fehler", "Die Verzeichnisstruktur ist unvollständig." _
                      & @LF & "Bitte behalten Sie diese beim Entpacken des Zip-Archivs bei.")
   Else
     MsgBox(BitOr($MB_TASKMODAL, $MB_ICONERROR, $MB_OK), "Error", "The directory structure is incomplete." _
@@ -1544,7 +1544,7 @@ While 1
 
     Case $usbfsf            ; FSF button pressed
       If $gergui Then
-        $dummy = FileSelectFolder("W�hlen Sie das Zielverzeichnis:", "", 1, GUICtrlRead($usbpath))
+        $dummy = FileSelectFolder("Wählen Sie das Zielverzeichnis:", "", 1, GUICtrlRead($usbpath))
       Else
         $dummy = FileSelectFolder("Choose target directory:", "", 1, GUICtrlRead($usbpath))
       EndIf
@@ -1556,8 +1556,8 @@ While 1
       If IsCheckBoxChecked($usbclean) Then
         If $gergui Then
           If MsgBox(BitOr($MB_TASKMODAL, $MB_DEFBUTTON2, $MB_ICONEXCLAMATION, $MB_YESNO), "Warnung", "Durch die Option 'Zielverzeichnis bereinigen'" _
-                               & @LF & "werden dort bereits existierende Dateien gel�scht." _
-                               & @LF & "M�chten Sie fortsetzen?") = $msgbox_btn_no Then
+                               & @LF & "werden dort bereits existierende Dateien gelöscht." _
+                               & @LF & "Möchten Sie fortsetzen?") = $msgbox_btn_no Then
             GUICtrlSetState($usbclean, $GUI_UNCHECKED)
           EndIf
         Else
@@ -1573,8 +1573,8 @@ While 1
       If IsCheckBoxChecked($imageonly) Then
         If $gergui Then
           If MsgBox(BitOr($MB_TASKMODAL, $MB_DEFBUTTON2, $MB_ICONEXCLAMATION, $MB_YESNO), "Warnung", "Durch diese Option verhindern Sie das Herunterladen aktueller Updates." _
-                               & @LF & "Dies kann ein erh�htes Sicherheitsrisiko f�r das Zielsystem bedeuten." _
-                               & @LF & "M�chten Sie fortsetzen?") = $msgbox_btn_no Then
+                               & @LF & "Dies kann ein erhöhtes Sicherheitsrisiko für das Zielsystem bedeuten." _
+                               & @LF & "Möchten Sie fortsetzen?") = $msgbox_btn_no Then
             GUICtrlSetState($imageonly, $GUI_UNCHECKED)
           Else
             GUICtrlSetState($verifydownloads, $GUI_DISABLE)
@@ -1603,7 +1603,7 @@ While 1
     Case $btn_proxy         ; Proxy button pressed
       If $gergui Then
         $dummy = InputBox("HTTP-Proxy-Einstellung", _
-                          "ACHTUNG: Sonderzeichen m�ssen hier gem�� RFC1738 codiert werden." & @LF _
+                          "ACHTUNG: Sonderzeichen müssen hier gemäß RFC1738 codiert werden." & @LF _
                         & "Um die Speicherung Ihres Passworts zu vermeiden," & @LF _
                         & "lassen Sie es hier bitte weg (http://Benutzername:@Server[:Port])." & @LF & @LF _
                         & "Bitte geben Sie Ihre HTTP-Proxy-URL ein" & @LF _
@@ -1722,7 +1722,7 @@ While 1
         If IsCheckBoxChecked($scripting) Then
           If $gergui Then
             If MsgBox(BitOr($MB_TASKMODAL, $MB_ICONINFORMATION, $MB_YESNO), "Info", "Sammelskript " & @ScriptDir & "\cmd\custom\RunAll.cmd erstellt." _
-                      & @LF & "M�chten Sie das Skript nun pr�fen?") = $msgbox_btn_yes Then
+                      & @LF & "Möchten Sie das Skript nun prüfen?") = $msgbox_btn_yes Then
               ShowRunAll()
             EndIf
           Else
@@ -1745,7 +1745,7 @@ While 1
           Else
             If $gergui Then
               If MsgBox(BitOr($MB_TASKMODAL, $MB_ICONINFORMATION, $MB_YESNO), "Info", "Herunterladen / Image-Erstellung / Kopieren erfolgreich." _
-                        & @LF & "M�chten Sie nun die Protokolldatei auf m�gliche Warnungen pr�fen?") = $msgbox_btn_yes Then
+                        & @LF & "Möchten Sie nun die Protokolldatei auf mögliche Warnungen prüfen?") = $msgbox_btn_yes Then
                 ShowLogFile()
               EndIf
             Else
